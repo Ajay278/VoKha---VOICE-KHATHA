@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "NodeNext", "moduleResolution": "NodeNext",
+    "strict": true, "outDir": "dist", "rootDir": "src", "composite": true,
+    "skipLibCheck": true, "noUncheckedIndexedAccess": true, "types": ["node"]
+  },
+  "references": [{ "path": "../../packages/domain" }],
+  "include": ["src/**/*.ts"]
+}

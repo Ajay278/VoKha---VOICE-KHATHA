@@ -1,0 +1,21 @@
+{
+  "name": "voice-khata",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["apps/web", "apps/api", "packages/domain"],
+  "scripts": {
+    "dev": "npm run dev --workspace @voice-khata/web",
+    "dev:api": "npm run dev --workspace @voice-khata/api",
+    "build": "npm run build --workspace @voice-khata/domain && npm run build --workspace @voice-khata/api && tsc --noEmit -p api/tsconfig.json && npm run build --workspace @voice-khata/web",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "typecheck": "tsc --build && tsc --noEmit -p api/tsconfig.json"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.58.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^4.1.12"
+  }
+}

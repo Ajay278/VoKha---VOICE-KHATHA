@@ -1,0 +1,10 @@
+.correction-notice{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#fff8e9;border:1px solid #f1e4c4;color:#745d2e;border-radius:9px;padding:8px 10px;font-size:10px}
+.correction-notice button{border:0;background:transparent;color:#675127;text-decoration:underline;cursor:pointer;font:600 10px inherit;white-space:nowrap}
+.correct-button{border:1px solid #dce9df;background:#f4f8f5;color:#3d7050;border-radius:7px;padding:4px 7px;font:600 9px inherit;cursor:pointer;white-space:nowrap}
+.voice-card{margin:0 0 14px;padding:13px 14px;border:1px solid #e4ebe5;border-radius:12px;background:#fbfdfb}
+.voice-heading{display:flex;align-items:center;justify-content:space-between}.voice-heading h3{font-size:14px;margin:0;color:#1d3d32}.voice-mic-mark{border-radius:8px;background:#edf4ef;color:#3b7250;font-size:9px;font-weight:700;padding:6px 8px}
+.voice-hint{color:#829087;font-size:10px;margin:5px 0 9px}.voice-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.voice-record-button,.voice-stop-button,.voice-transcribe-button,.voice-clear-button{border:0;border-radius:8px;padding:8px 10px;font:600 10px inherit;cursor:pointer}
+.voice-record-button{background:#eaf3ed;color:#276344}.voice-record-button span{color:#bc5148;margin-right:6px;font-size:9px}.voice-stop-button{background:#fff0ed;color:#a8453a}.voice-stop-button span{margin-right:5px}.voice-transcribe-button{background:#1e6646;color:#fff}.voice-clear-button{background:transparent;color:#8c9992;text-decoration:underline}.voice-record-button:disabled,.voice-transcribe-button:disabled{opacity:.55;cursor:wait}
+.voice-status{min-height:14px;margin:7px 0 0;color:#77877d;font-size:10px}.voice-error{margin:7px 0 0;padding:8px 9px;border-radius:8px;background:#fff3f0;color:#a74635;font-size:10px}.transcript-result{margin-top:8px;border-left:3px solid #4e9870;border-radius:0 8px 8px 0;background:#f0f7f1;padding:8px 10px}.transcript-result strong{font-size:10px;color:#4b6c55}.transcript-result p{margin:4px 0 0;color:#233f30;font-size:13px;line-height:1.6}
+.transcript-result>.voice-transcribe-button{margin-top:9px}
