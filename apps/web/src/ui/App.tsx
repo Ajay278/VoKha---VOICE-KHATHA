@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { balancePaise, formatRupees, parseRupeesToPaise, type EntryKind, type LedgerEntry, type PartyType } from '@voice-khata/domain';
 import { database, ledgerRepository } from '../database';
 import './correction.css';
 import { VoiceRecorder, type VoiceIntent } from './VoiceRecorder';
 import { VoiceTransactionReview, type VoiceEntryConfirmation } from './VoiceTransactionReview';
+import { BusinessQueries } from './BusinessQueries';
 
 const entryLabels: Record<EntryKind, string> = {
   sale: 'అమ్మకం / ఇచ్చిన సరుకు', receipt: 'వసూలు / తీసుకున్న డబ్బు',
@@ -25,7 +26,27 @@ export function App() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [voiceProposal, setVoiceProposal] = useState<{ id: string; intent: VoiceIntent } | null>(null);
-  const [voiceSuccess, setVoiceSuccess] = useState('');
+  const [voiceSuccess, setVoiceSuccess] = useState<{ text: string; speechText: string; state: 'muted' | 'loading' | 'speaking' | 'ready' | 'failed' } | null>(null);
+  const [voiceMuted, setVoiceMuted] = useState(() => localStorage.getItem('voice-khata-voice-confirmations-muted') === 'true');
+  const voiceMutedRef = useRef(voiceMuted);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+  const speechRequestRef = useRef(false);
+  const speechAbortRef = useRef<AbortController | null>(null);
+
+  function releaseConfirmationAudio() {
+    speechAbortRef.current?.abort();
+    speechAbortRef.current = null;
+    audioRef.current?.pause();
+    if (audioRef.current) audioRef.current.src = '';
+    audioRef.current = null;
+    if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+    audioUrlRef.current = null;
+  }
+
+  useEffect(() => () => {
+    releaseConfirmationAudio();
+  }, []);
 
   const visibleParties = parties ?? [];
   const visibleEntries = entries ?? [];
@@ -57,14 +78,97 @@ export function App() {
   }
 
   async function confirmVoiceEntry(entry: VoiceEntryConfirmation) {
-    await ledgerRepository.addVoiceEntryOnce(entry.proposalId, {
+    const savedEntry = await ledgerRepository.addVoiceEntryOnce(entry.proposalId, {
       kind: entry.kind, amountPaise: entry.amountPaise, ...(entry.partyId ? { partyId: entry.partyId } : {}),
       note: entry.note, ...(entry.paymentMethod ? { paymentMethod: entry.paymentMethod } : {}), occurredAt: entry.occurredAt,
     });
-    if (entry.partyId) setSelectedPartyId(entry.partyId);
+    const party = savedEntry.partyId ? visibleParties.find((candidate) => candidate.id === savedEntry.partyId) : undefined;
+    if (savedEntry.partyId) setSelectedPartyId(savedEntry.partyId);
+    let savedBalance: number | null = null;
+    if (savedEntry.partyId) {
+      try { savedBalance = await ledgerRepository.balance(savedEntry.partyId); }
+      catch { /* Keep the saved transaction confirmation available if a follow-up read fails. */ }
+    }
+    const amountText = formatRupees(savedEntry.amountPaise);
+    const balanceText = savedBalance === null ? '' : formatRupees(savedBalance);
+    const partyText = party?.name ?? 'ఖాతాదారు';
+    const spokenText = savedEntry.kind === 'sale'
+      ? `${partyText} గారికి ${amountText} క్రెడిట్ అమ్మకం నమోదు చేశాను.${balanceText ? ` మొత్తం బాకీ ఇప్పుడు ${balanceText}.` : ''}`
+      : savedEntry.kind === 'receipt'
+        ? `${partyText} గారి నుంచి ${amountText} వసూలు నమోదు చేశాను.${balanceText ? ` మిగిలిన బాకీ ${balanceText}.` : ''}`
+        : savedEntry.kind === 'purchase'
+          ? `${partyText} నుంచి ${amountText} రూపాయల కొనుగోలు నమోదు చేశాను.${balanceText ? ` మొత్తం చెల్లించాల్సినది ${balanceText}.` : ''}`
+          : savedEntry.kind === 'payment'
+            ? `${partyText} కు ${amountText} చెల్లింపు నమోదు చేశాను.${balanceText ? ` ఇంకా చెల్లించాల్సినది ${balanceText}.` : ''}`
+            : savedEntry.kind === 'cashSale'
+              ? `${amountText} నగదు అమ్మకం నమోదు చేశాను.`
+              : `${amountText} ఖర్చు నమోదు చేశాను.`;
+    releaseConfirmationAudio();
     setVoiceProposal(null);
-    setVoiceSuccess('లావాదేవీ ఖాతాలో విజయవంతంగా నమోదైంది.');
-    window.setTimeout(() => setVoiceSuccess(''), 5000);
+    setVoiceSuccess({ text: `లావాదేవీ ఖాతాలో విజయవంతంగా నమోదైంది. ${spokenText}`, speechText: spokenText, state: voiceMutedRef.current ? 'muted' : 'loading' });
+    if (!voiceMutedRef.current) void speakConfirmation(spokenText);
+  }
+
+  async function speakConfirmation(text: string) {
+    if (voiceMutedRef.current || speechRequestRef.current) return;
+    speechRequestRef.current = true;
+    const controller = new AbortController();
+    speechAbortRef.current = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 45_000);
+    setVoiceSuccess((current) => current ? { ...current, state: 'loading' } : current);
+    try {
+      const response = await fetch('/api/voice/speak', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text, languageCode: 'te-IN' }),
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error('speech_failed');
+      if (!response.headers.get('content-type')?.startsWith('audio/')) throw new Error('speech_failed');
+      const audioBlob = await response.blob();
+      if (voiceMutedRef.current) return;
+      const nextUrl = URL.createObjectURL(audioBlob);
+      audioRef.current?.pause();
+      if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = nextUrl;
+      const audio = new Audio(nextUrl);
+      audioRef.current = audio;
+      audio.onplay = () => setVoiceSuccess((current) => current ? { ...current, state: 'speaking' } : current);
+      audio.onended = () => setVoiceSuccess((current) => current ? { ...current, state: 'ready' } : current);
+      setVoiceSuccess((current) => current ? { ...current, state: 'ready' } : current);
+      try { await audio.play(); }
+      catch { /* The replay control remains available when autoplay is blocked. */ }
+    } catch {
+      setVoiceSuccess((current) => current ? { ...current, state: voiceMutedRef.current ? 'muted' : 'failed' } : current);
+    } finally {
+      window.clearTimeout(timeout);
+      if (speechAbortRef.current === controller) speechAbortRef.current = null;
+      speechRequestRef.current = false;
+    }
+  }
+
+  function toggleVoiceMuted() {
+    const muted = !voiceMutedRef.current;
+    voiceMutedRef.current = muted;
+    setVoiceMuted(muted);
+    localStorage.setItem('voice-khata-voice-confirmations-muted', String(muted));
+    if (muted) {
+      audioRef.current?.pause();
+      setVoiceSuccess((current) => current ? { ...current, state: 'muted' } : current);
+    } else if (voiceSuccess) {
+      void speakConfirmation(voiceSuccess.speechText);
+    }
+  }
+
+  function replayVoiceConfirmation() {
+    if (!voiceSuccess || voiceMutedRef.current) return;
+    if (audioRef.current && audioUrlRef.current) {
+      if (!audioRef.current.paused) return;
+      audioRef.current.currentTime = 0;
+      void audioRef.current.play().catch(() => setVoiceSuccess((current) => current ? { ...current, state: 'failed' } : current));
+      return;
+    }
+    void speakConfirmation(voiceSuccess.speechText);
   }
 
   async function reverseEntry(id: string) {
@@ -117,13 +221,21 @@ export function App() {
       <section className="panel ledger-panel">
         <div className="section-heading"><div><p className="eyebrow">లావాదేవీల నమోదు</p><h2>{selectedParty?.name ?? 'ఖాతా ఎంచుకోండి'}</h2></div></div>
         {selectedParty && <div className="balance-card"><div><span>{selectedParty.type === 'customer' ? 'కస్టమర్ ఇవ్వవలసినది' : 'మనం చెల్లించవలసినది'}</span><small>అన్ని నమోదుల ఆధారంగా</small></div><strong>{formatRupees(balance)}</strong></div>}
-        <VoiceRecorder onIntent={(intent, proposalId) => { setVoiceSuccess(''); setVoiceProposal(intent && proposalId ? { id: proposalId, intent } : null); }} />
+        <VoiceRecorder onIntent={(intent, proposalId) => { releaseConfirmationAudio(); setVoiceSuccess(null); setVoiceProposal(intent && proposalId ? { id: proposalId, intent } : null); }} />
         {voiceProposal && <VoiceTransactionReview key={voiceProposal.id} intent={voiceProposal.intent} proposalId={voiceProposal.id} parties={visibleParties} onConfirm={confirmVoiceEntry} onCancel={() => setVoiceProposal(null)} onAddParty={async (name, type) => {
           const party = await ledgerRepository.addParty({ name, type });
           setSelectedPartyId(party.id);
           return party;
         }} />}
-        {voiceSuccess && <p className="voice-success" role="status">{voiceSuccess}</p>}
+        <div className="voice-confirmation-settings">
+          <span>తెలుగు వాయిస్ ధృవీకరణ</span>
+          <button type="button" aria-pressed={!voiceMuted} onClick={toggleVoiceMuted}>{voiceMuted ? 'వాయిస్ ఆఫ్' : 'వాయిస్ ఆన్'}</button>
+        </div>
+        {voiceSuccess && <div className="voice-success" role="status">
+          <p>{voiceSuccess.text}</p>
+          <small>{voiceSuccess.state === 'loading' ? 'వాయిస్ తయారవుతోంది…' : voiceSuccess.state === 'speaking' ? 'తెలుగు ధృవీకరణ వినిపిస్తోంది…' : voiceSuccess.state === 'failed' ? 'వాయిస్ అందుబాటులో లేదు. లావాదేవీ సేవ్ అయింది; వచన ధృవీకరణ పైన ఉంది.' : voiceSuccess.state === 'muted' ? 'వాయిస్ ఆఫ్‌లో ఉంది.' : 'తెలుగు వాయిస్ సిద్ధంగా ఉంది.'}</small>
+          <button type="button" onClick={replayVoiceConfirmation} disabled={voiceMuted || voiceSuccess.state === 'loading'}>మళ్లీ వినండి</button>
+        </div>}
         <form className="entry-form" onSubmit={submitEntry}>
           {correctionEntryId && <div className="correction-notice" role="status">ఈ నమోదుకు రద్దు మరియు కొత్త నమోదు ఒకేసారి చేర్చబడతాయి. <button type="button" onClick={cancelCorrection}>వద్దు</button></div>}
           <div className="form-row"><label>లావాదేవీ రకం<select value={entryKind} onChange={(event) => setEntryKind(event.target.value as EntryKind)}>{Object.entries(entryLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
@@ -161,6 +273,7 @@ export function App() {
           })}</div>
         </>}
       </section>
+      <BusinessQueries muted={voiceMuted} />
     </div>
     <footer>మీ లెక్కలు ఈ పరికరంలో భద్రపరచబడతాయి · ఇంటర్నెట్ లేకుండానూ నమోదు చేయవచ్చు</footer>
   </main>;

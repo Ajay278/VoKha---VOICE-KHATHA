@@ -232,3 +232,100 @@ test('shows a transcription timeout without writing ledger data', async ({ page 
   await expect(page.getByText('ట్రాన్స్‌క్రిప్షన్ సమయం ముగిసింది. చిన్న రికార్డింగ్‌తో మళ్లీ ప్రయత్నించండి.')).toBeVisible();
   await expect(page.getByText('0 నమోదులు')).toBeVisible();
 });
+
+test('keeps the confirmed ledger entry when Bulbul speech fails and never adds a duplicate', async ({ page }) => {
+  let speakRequests = 0;
+  await page.route('**/api/voice/speak', async (route) => {
+    speakRequests += 1;
+    await route.fulfill({ status: 502, json: { code: 'tts_provider_error', message: 'Speech unavailable.' } });
+  });
+  await openReview(page, { kind: 'cashSale', partyName: null, amountPaise: 32000, note: 'పాలు', paymentMethod: 'cash', occurredAt: null, needsClarification: false, clarification: null });
+  await page.getByRole('button', { name: 'నిర్ధారించి నమోదు చేయండి' }).click();
+
+  await expect(page.getByText(/లావాదేవీ ఖాతాలో విజయవంతంగా నమోదైంది/)).toBeVisible();
+  await expect(page.getByText(/లావాదేవీ సేవ్ అయింది/)).toBeVisible();
+  await expect(page.getByText('1 నమోదులు')).toBeVisible();
+  expect(speakRequests).toBe(1);
+  const entryCount = await page.evaluate(() => new Promise<number>((resolve, reject) => {
+    const open = indexedDB.open('voice-khata');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const query = open.result.transaction('entries', 'readonly').objectStore('entries').count();
+      query.onsuccess = () => resolve(query.result);
+      query.onerror = () => reject(query.error);
+    };
+  }));
+  expect(entryCount).toBe(1);
+});
+
+test('mute prevents a speech request while preserving the saved text confirmation', async ({ page }) => {
+  let speakRequests = 0;
+  await page.route('**/api/voice/speak', async (route) => {
+    speakRequests += 1;
+    await route.fulfill({ status: 200, body: 'RIFF', contentType: 'audio/wav' });
+  });
+  await page.getByRole('button', { name: 'వాయిస్ ఆన్' }).click();
+  await openReview(page, { kind: 'expense', partyName: null, amountPaise: 12500, note: 'టీ', paymentMethod: 'cash', occurredAt: null, needsClarification: false, clarification: null });
+  await page.getByRole('button', { name: 'నిర్ధారించి నమోదు చేయండి' }).click();
+
+  await expect(page.getByText(/లావాదేవీ ఖాతాలో విజయవంతంగా నమోదైంది/)).toBeVisible();
+  await expect(page.getByText('వాయిస్ ఆఫ్‌లో ఉంది.')).toBeVisible();
+  expect(speakRequests).toBe(0);
+});
+
+test('plays and replays the Bulbul response after a confirmed transaction', async ({ page }) => {
+  await page.evaluate(() => {
+    const mediaPrototype = HTMLMediaElement.prototype;
+    mediaPrototype.play = function play(this: HTMLMediaElement) {
+      const testWindow = window as typeof window & { __voicePlayCalls?: number };
+      testWindow.__voicePlayCalls = (testWindow.__voicePlayCalls ?? 0) + 1;
+      queueMicrotask(() => this.dispatchEvent(new Event('play')));
+      return Promise.resolve();
+    };
+  });
+  await page.route('**/api/voice/speak', async (route) => {
+    await route.fulfill({ status: 200, body: 'RIFF-wav-fixture', contentType: 'audio/wav' });
+  });
+  await openReview(page, { kind: 'cashSale', partyName: null, amountPaise: 6800, note: 'సబ్బు', paymentMethod: 'cash', occurredAt: null, needsClarification: false, clarification: null });
+  await page.getByRole('button', { name: 'నిర్ధారించి నమోదు చేయండి' }).click();
+
+  await expect(page.getByText('తెలుగు ధృవీకరణ వినిపిస్తోంది…')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as typeof window & { __voicePlayCalls?: number }).__voicePlayCalls ?? 0)).toBe(1);
+  await page.getByRole('button', { name: 'మళ్లీ వినండి' }).click();
+  await expect.poll(() => page.evaluate(() => (window as typeof window & { __voicePlayCalls?: number }).__voicePlayCalls ?? 0)).toBe(2);
+});
+
+test('answers a business query from IndexedDB without creating or changing ledger entries', async ({ page }) => {
+  await page.getByLabel('కొత్త ఖాతా').fill('రమేష్');
+  await page.getByRole('button', { name: '+ ఖాతా జోడించండి' }).click();
+  await page.getByLabel('మొత్తం (₹)').fill('250');
+  await page.getByRole('button', { name: 'నమోదు చేయండి' }).click();
+  await page.getByLabel('లావాదేవీ రకం').selectOption('receipt');
+  await page.getByLabel('మొత్తం (₹)').fill('50');
+  await page.getByRole('button', { name: 'నమోదు చేయండి' }).click();
+
+  let queryRequest: Record<string, unknown> = {};
+  await page.route('**/api/voice/query-intent', async (route) => {
+    queryRequest = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({ json: { intent: { type: 'customer_balance', partyName: 'రమేష్', period: 'unspecified', date: null, requiresClarification: false, clarificationQuestion: null } } });
+  });
+  await page.route('**/api/voice/speak', async (route) => {
+    await route.fulfill({ status: 503, json: { code: 'tts_not_configured', message: 'Speech output is not configured.' } });
+  });
+  await page.getByLabel('మీ ప్రశ్న').fill('రమేష్ దగ్గర ఎంత బాకీ ఉంది?');
+  await page.getByRole('button', { name: 'సమాధానం చెప్పండి' }).click();
+
+  const answer = page.locator('.business-query-answer');
+  await expect(answer).toContainText('₹200.00');
+  expect(queryRequest).toEqual({ transcript: 'రమేష్ దగ్గర ఎంత బాకీ ఉంది?' });
+  const entryCount = await page.evaluate(() => new Promise<number>((resolve, reject) => {
+    const open = indexedDB.open('voice-khata');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const query = open.result.transaction('entries', 'readonly').objectStore('entries').count();
+      query.onsuccess = () => resolve(query.result);
+      query.onerror = () => reject(query.error);
+    };
+  }));
+  expect(entryCount).toBe(2);
+});

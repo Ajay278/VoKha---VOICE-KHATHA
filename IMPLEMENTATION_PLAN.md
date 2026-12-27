@@ -1,6 +1,6 @@
 # VOICE KHATA Implementation Plan
 
-**Status:** Phases 1, 2A, 2B, and 2C are implemented with automated regression coverage. Live Sarvam verification is separate and requires `SARVAM_API_KEY`. Phase 2A itself remains transcription only.
+**Status:** Phases 1, 2A, 2B, and 2C are implemented with automated regression coverage. Phases 3A (Bulbul Telugu confirmations) and 3B (local conversational query flow) are implemented with mocked provider and deterministic domain coverage; live Sarvam and browser verification remain outstanding. Demo data in Phase 3C is deferred.
 
 ## Guiding boundaries
 
@@ -92,11 +92,30 @@ This is a proposal, not an existing repository structure. Keep the initial setup
 - [ ] Verify Vercel's deployed health, transcription, and intent routes after a preview deployment and environment setup.
 - [ ] Push only after reviewing the exact file list and explicit user approval.
 
-## Phase 3 — Bulbul feedback and hardening
+## Phase 3A — Bulbul Telugu confirmations
 
-1. Add a validated backend Bulbul endpoint and client playback controls.
-2. Ensure speech output is optional and has no accounting side effects.
-3. Expand accessibility, localization, low-connectivity states, device/browser coverage, and end-to-end tests.
+- [x] Add Zod-validated `POST /api/voice/speak` with Telugu language default, a 2,500-character limit, WAV response, and no-store headers.
+- [x] Keep Sarvam key and TTS calls on the backend; configure `SARVAM_TTS_MODEL` and `SARVAM_TTS_SPEAKER` server-side using Bulbul v4 Flash and the documented `kavitha_te_conversation` Telugu persona.
+- [x] After an explicit ledger save, build confirmation text from the persisted entry and deterministic local party balance; request speech without tying TTS success to ledger persistence.
+- [x] Add browser mute preference, replay action, loading/success/fallback state, duplicate request/playback guards, and audio resource cleanup.
+- [x] Add mocked adapter and endpoint coverage for request configuration, validation, provider success/failure, missing key, invalid speaker, timeout, rate limit, WAV bytes, and no-store responses.
+- [ ] Real Bulbul provider request and browser playback remain unverified.
+- [ ] Playwright browser coverage remains unverified because Chromium is not installed in the current environment.
+
+## Phase 3B — Conversational business queries
+
+- [x] Add a separate validated `POST /api/voice/query-intent` endpoint using the configured Sarvam language model; query classification is separate from transaction intent extraction.
+- [x] Keep model output limited to a strict query schema with no financial result fields, SQL, or executable content.
+- [x] Add deterministic local query calculations for customer and supplier balances, daily/date/monthly sales, daily/monthly expenses, last customer payment, top debtors, and daily cash sales.
+- [x] Use IndexedDB/Dexie as the only source for parties and ledger entries; apply reversal entries and local calendar boundaries.
+- [x] Add cautious local party matching, explicit selection for similar/ambiguous names, and no automatic party creation.
+- [x] Add a separate voice/text UI with transcript, interpreted query, Telugu answer, examples, mute and Bulbul replay.
+- [x] Add unit/integration tests for the query schema, provider adapter, query endpoint, supported calculations, boundaries, reversals, empty data, missing/ambiguous parties, and no mutation.
+- [ ] Live model/production query verification and Playwright execution remain outstanding.
+
+## Phase 3C — Safe demo data
+
+- Deferred per user instruction. No demo records, reset controls, or demo mode have been added.
 
 ## Phase 4 — Production readiness
 

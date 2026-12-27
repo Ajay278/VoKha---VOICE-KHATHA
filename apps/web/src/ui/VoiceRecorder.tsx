@@ -56,7 +56,13 @@ function readApiErrorBody(payload: unknown): ApiErrorBody {
   };
 }
 
-export function VoiceRecorder({ onIntent }: { onIntent: (intent: VoiceIntent | null, proposalId?: string) => void }) {
+export function VoiceRecorder({
+  onIntent, onTranscript, mode = 'transaction',
+}: {
+  onIntent?: (intent: VoiceIntent | null, proposalId?: string) => void;
+  onTranscript?: (transcript: string | null) => void;
+  mode?: 'transaction' | 'transcription';
+}) {
   const [recording, setRecording] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [audio, setAudio] = useState<Blob | null>(null);
@@ -77,7 +83,8 @@ export function VoiceRecorder({ onIntent }: { onIntent: (intent: VoiceIntent | n
   async function startRecording() {
     setError('');
     setTranscript('');
-    onIntent(null);
+    onIntent?.(null);
+    onTranscript?.(null);
     setAudio(null);
     proposalIdRef.current = null;
     if (!window.isSecureContext) {
@@ -168,7 +175,8 @@ export function VoiceRecorder({ onIntent }: { onIntent: (intent: VoiceIntent | n
       if (!result.success) throw new Error('సర్వర్ నుంచి సరైన ట్రాన్స్‌క్రిప్ట్ రాలేదు.');
       if (!result.data.transcript.trim()) throw new Error('మాటలు వినిపించలేదు. మళ్లీ రికార్డ్ చేయండి.');
       setTranscript(result.data.transcript);
-      onIntent(null);
+      onTranscript?.(result.data.transcript);
+      onIntent?.(null);
     } catch (cause) {
       if (controller.signal.aborted) setError('ట్రాన్స్‌క్రిప్షన్ సమయం ముగిసింది. మళ్లీ ప్రయత్నించండి.');
       else if (cause instanceof TypeError) setError('నెట్‌వర్క్ కనెక్షన్ లేదు. కనెక్షన్ వచ్చిన తర్వాత మళ్లీ ప్రయత్నించండి.');
@@ -181,7 +189,7 @@ export function VoiceRecorder({ onIntent }: { onIntent: (intent: VoiceIntent | n
 
   async function extractIntent() {
     if (!transcript || intentProcessing) return;
-    onIntent(null);
+    onIntent?.(null);
     setError('');
     setIntentProcessing(true);
     const controller = new AbortController();
@@ -197,7 +205,7 @@ export function VoiceRecorder({ onIntent }: { onIntent: (intent: VoiceIntent | n
       if (!response.ok) throw new Error(apiErrorMessage(response.status, readApiErrorBody(payload)));
       const parsed = intentResponseSchema.safeParse(payload);
       if (!parsed.success) throw new Error('సర్వర్ నుంచి సరైన ఉద్దేశం రాలేదు.');
-      onIntent(parsed.data.intent, proposalIdRef.current ?? crypto.randomUUID());
+      onIntent?.(parsed.data.intent, proposalIdRef.current ?? crypto.randomUUID());
     } catch (cause) {
       if (controller.signal.aborted) setError('ఉద్దేశం గుర్తించే సమయం ముగిసింది. మళ్లీ ప్రయత్నించండి.');
       else if (cause instanceof TypeError) setError('నెట్‌వర్క్ కనెక్షన్ లేదు. ఉద్దేశం గుర్తించడానికి ఇంటర్నెట్ అవసరం.');
@@ -212,28 +220,30 @@ export function VoiceRecorder({ onIntent }: { onIntent: (intent: VoiceIntent | n
     setAudio(null);
     proposalIdRef.current = null;
     setTranscript('');
-    onIntent(null);
+    onIntent?.(null);
+    onTranscript?.(null);
     setError('');
   }
 
-  return <section className="voice-card" aria-labelledby="voice-title">
-    <div className="voice-heading"><div><p className="eyebrow">ఆన్‌లైన్ వాయిస్</p><h3 id="voice-title">తెలుగులో చెప్పండి</h3></div><span className="voice-mic-mark" aria-hidden="true">మైక్</span></div>
-    <p className="voice-hint">గరిష్ఠం 25 సెకన్లు. AI సూచనను మాత్రమే చూపిస్తాం; ఖాతాలో ఏమీ సేవ్ చేయం.</p>
+  return <section className="voice-card" aria-labelledby={mode === 'transaction' ? 'voice-title' : 'query-voice-title'}>
+    <div className="voice-heading"><div><p className="eyebrow">ఆన్‌లైన్ వాయిస్</p><h3 id={mode === 'transaction' ? 'voice-title' : 'query-voice-title'}>{mode === 'transaction' ? 'తెలుగులో చెప్పండి' : 'మీ వ్యాపారం గురించి అడగండి'}</h3></div><span className="voice-mic-mark" aria-hidden="true">మైక్</span></div>
+    <p className="voice-hint">{mode === 'transaction' ? 'గరిష్ఠం 25 సెకన్లు. AI సూచనను మాత్రమే చూపిస్తాం; ఖాతాలో ఏమీ సేవ్ చేయం.' : 'గరిష్ఠం 25 సెకన్లు. ప్రశ్నను మాత్రమే గుర్తిస్తాం; లావాదేవీలను మార్చం.'}</p>
     <div className="voice-actions">
       {!recording ? <button className="voice-record-button" onClick={() => void startRecording()} disabled={processing}>
-        <span aria-hidden="true">●</span>{audio ? 'మళ్లీ రికార్డ్ చేయండి' : 'రికార్డింగ్ ప్రారంభించండి'}
-      </button> : <button className="voice-stop-button" onClick={stopRecording}><span aria-hidden="true">■</span> రికార్డింగ్ ఆపండి</button>}
+        <span aria-hidden="true">●</span>{mode === 'transaction' ? audio ? 'మళ్లీ రికార్డ్ చేయండి' : 'రికార్డింగ్ ప్రారంభించండి' : audio ? 'మళ్లీ ప్రశ్న రికార్డ్ చేయండి' : 'ప్రశ్న రికార్డింగ్ ప్రారంభించండి'}
+      </button> : <button className="voice-stop-button" onClick={stopRecording}><span aria-hidden="true">■</span>{mode === 'transaction' ? ' రికార్డింగ్ ఆపండి' : ' ప్రశ్న రికార్డింగ్ ఆపండి'}</button>}
       {audio && !recording && <button className="voice-transcribe-button" onClick={() => void transcribe()} disabled={processing}>
-        {processing ? 'వింటున్నాం…' : 'ట్రాన్స్‌క్రిప్ట్ పొందండి'}
+        {processing ? 'వింటున్నాం…' : mode === 'transaction' ? 'ట్రాన్స్‌క్రిప్ట్ పొందండి' : 'ప్రశ్న ట్రాన్స్‌క్రిప్ట్ పొందండి'}
       </button>}
       {audio && !processing && <button className="voice-clear-button" onClick={clearRecording}>తొలగించు</button>}
     </div>
     <p className="voice-status" aria-live="polite">{recording ? 'రికార్డింగ్ జరుగుతోంది. 25 సెకన్ల తర్వాత ఆటోమేటిక్‌గా ఆగుతుంది.' : processing ? 'Sarvam నుంచి ట్రాన్స్‌క్రిప్ట్ తీసుకుంటున్నాం…' : audio ? 'రికార్డింగ్ సిద్ధంగా ఉంది.' : ''}</p>
     {error && <p className="voice-error" role="alert">{error}</p>}
     {transcript && <div className="transcript-result"><strong>మీరు చెప్పింది</strong><p lang="te">{transcript}</p>
+      {mode === 'transaction' &&
       <button className="voice-transcribe-button" onClick={() => void extractIntent()} disabled={intentProcessing}>
         {intentProcessing ? 'ఉద్దేశం గుర్తిస్తున్నాం…' : 'లావాదేవీ ఉద్దేశం గుర్తించండి'}
-      </button>
+      </button>}
     </div>}
   </section>;
 }

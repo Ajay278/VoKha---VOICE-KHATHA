@@ -73,13 +73,37 @@ This plan is based on the requirements supplied in the task. The repository was 
 - Phase 2C `npm run build` — passed for domain, API, and web. Vite reported two upstream Zod/Rollup pure-comment warnings.
 - Phase 2C `npm run test:e2e -- --reporter=list --workers=1 --timeout=15000` — passed; 12 Playwright tests covering local accounting, offline behavior, voice review/edit/confirm, duplicate click, cancellation, ambiguous matching, explicit unmatched customer/supplier flows, purchase balance, expense, cash sale, and timeout. The confirmation case also reads IndexedDB and verifies edited paise amount, payment method, and date.
 - Deployment-preparation regression run — `npm run typecheck` passed; `npm test` passed (17); `npm run build` passed; Playwright passed (13); `npm audit --json` passed (0 vulnerabilities). Vercel-hosted routing and real provider calls remain unverified until deployment.
+- Phase 3A implementation run — `npm run typecheck` passed; `npm test` passed (22 tests across 4 files); `npm run build` passed for domain, API, and web. Vite emitted the two existing upstream Zod/Rollup annotation warnings. `npm audit --json` passed with 0 vulnerabilities.
+- Phase 3A browser suite — not run after this change, per the user request to focus on implementation. The attempted baseline run before edits could not launch any of 13 Playwright tests because the Chromium executable was missing; installing Chromium was declined. New playback, replay, mute, and TTS-failure e2e cases were added but remain unverified.
+- Phase 3A live Sarvam Bulbul request — not run. Automated tests use a mocked provider; no live-provider success is claimed.
+- Phase 3B implementation run — `npm run typecheck` passed; `npm test` passed (34 tests across 6 files); `npm run build` passed for domain, API, and web; `npm audit --json` passed (0 vulnerabilities). Vite emitted the existing two upstream Zod/Rollup annotation warnings.
+- Phase 3B Playwright tests — new query/read-only coverage is present but not run because Chromium is unavailable and Playwright execution was deferred per user instruction.
+- Phase 3B live Sarvam query classification — not run; provider behavior in automated tests is mocked.
 - Live Sarvam requests — not run as part of automated verification. Provider calls in automated tests are mocked.
 
-## Phase 3 — Speech feedback and usability hardening
+## Phase 3A — Bulbul Telugu confirmations
 
-- [ ] Add backend Bulbul text-to-speech and user-facing playback controls.
-- [ ] Improve low-connectivity handling, accessibility, input validation, and mobile-browser behavior.
-- [ ] Add end-to-end coverage for the full voice-to-review-to-confirm flow and reversal flow.
+- [x] Add `POST /api/voice/speak` with Zod request validation, 2,500-character limit, supported language validation, backend-only credentials, and a decoded WAV response with no-store caching.
+- [x] Configure Bulbul v4 Flash and the officially documented Telugu speaker `kavitha_te_conversation` through server environment variables.
+- [x] Generate Telugu confirmations only after an explicit transaction save, using the saved transaction and the deterministic local balance; a speech error does not undo the transaction.
+- [x] Add a persistent mute preference, replay button, loading and fallback UI, playback guard, and cleanup of audio resources.
+- [x] Add mocked TTS adapter and endpoint tests for correct Sarvam request, Telugu configuration, validation, provider response, missing key, invalid speaker, timeout, rate limit, WAV output, and no-store response.
+- [ ] Live Bulbul call and real browser playback are not verified.
+- [ ] Browser automation could not run in this environment because Playwright Chromium is missing. Installing it was declined. The new browser cases are present but unverified.
+
+## Phase 3B — Conversational business queries
+
+- [x] Add separate query voice transcription and typed question paths with example suggestions.
+- [x] Add the `POST /api/voice/query-intent` endpoint, strict Zod output schema, backend-only Sarvam credentials, and safe provider error handling.
+- [x] Implement deterministic Dexie-backed customer/supplier balances, sales, expenses, last payment, top debtors, cash sales, local calendar boundaries, and reversal handling.
+- [x] Ask users to select similar or ambiguous parties; do not create parties from queries.
+- [x] Use Telugu responses and the shared Bulbul endpoint with mute/replay support.
+- [x] Add tests for all supported query types, provider validation, boundary behavior, missing/ambiguous parties, and read-only calculations.
+- [ ] Live Sarvam query and Playwright browser tests remain unverified.
+
+## Phase 3C — Safe demo data
+
+- Deferred per user instruction; demo data and demo controls have not been implemented.
 
 ## Phase 4 — Release readiness
 

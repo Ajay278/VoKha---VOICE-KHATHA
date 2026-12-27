@@ -4,11 +4,17 @@ import multer, { type FileFilterCallback } from 'multer';
 import { z } from 'zod';
 import { MAX_AUDIO_BYTES, VoiceApiError, acceptedAudioMimeTypes, isAcceptedAudioMimeType, type TranscribeAudio } from './voice.js';
 import { intentRequestSchema, type ExtractIntent } from './intent.js';
+import { speakRequestSchema, type SynthesizeSpeech } from './tts.js';
+import { businessQueryRequestSchema, type BusinessQueryIntent } from '@voice-khata/domain/queries';
+
+type ExtractBusinessQuery = (transcript: string) => Promise<BusinessQueryIntent>;
 
 type AppOptions = {
   webOrigin?: string;
   transcribeAudio?: TranscribeAudio;
   extractIntent?: ExtractIntent;
+  synthesizeSpeech?: SynthesizeSpeech;
+  extractBusinessQuery?: ExtractBusinessQuery;
 };
 
 const uploadMetadataSchema = z.object({
@@ -95,6 +101,52 @@ export function createApp(options: AppOptions = {}) {
         return;
       }
       response.status(502).json({ code: 'intent_provider_error', message: 'The intent service could not process this transcript.' });
+    }
+  });
+
+  app.post('/api/voice/speak', async (request, response) => {
+    const parsed = speakRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ code: 'invalid_tts_request', message: 'Provide text from 1 to 2,500 characters and a supported language code.' });
+      return;
+    }
+    if (!options.synthesizeSpeech) {
+      response.status(503).json({ code: 'tts_not_configured', message: 'Speech output is not configured.' });
+      return;
+    }
+    try {
+      const result = await options.synthesizeSpeech(parsed.data);
+      response.setHeader('Content-Type', result.contentType);
+      response.setHeader('Content-Length', String(result.audio.length));
+      response.setHeader('Cache-Control', 'no-store, max-age=0');
+      response.send(result.audio);
+    } catch (error) {
+      if (error instanceof VoiceApiError) {
+        response.status(error.status).json({ code: error.code, message: error.message });
+        return;
+      }
+      response.status(502).json({ code: 'tts_provider_error', message: 'The speech service could not generate audio.' });
+    }
+  });
+
+  app.post('/api/voice/query-intent', async (request, response) => {
+    const parsed = businessQueryRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ code: 'invalid_query_request', message: 'Provide a non-empty question of at most 10,000 characters.' });
+      return;
+    }
+    if (!options.extractBusinessQuery) {
+      response.status(503).json({ code: 'query_intent_not_configured', message: 'Business queries are not configured.' });
+      return;
+    }
+    try {
+      response.json({ intent: await options.extractBusinessQuery(parsed.data.transcript) });
+    } catch (error) {
+      if (error instanceof VoiceApiError) {
+        response.status(error.status).json({ code: error.code, message: error.message });
+        return;
+      }
+      response.status(502).json({ code: 'query_intent_provider_error', message: 'The question service could not process this query.' });
     }
   });
 
