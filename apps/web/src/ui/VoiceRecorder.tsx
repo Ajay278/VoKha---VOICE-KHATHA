@@ -43,6 +43,7 @@ function apiErrorMessage(status: number, body: ApiErrorBody): string {
   if (status === 503 && (body.code === 'voice_not_configured' || body.code === 'intent_not_configured')) return 'సర్వర్‌లో Sarvam API key ఏర్పాటు చేయలేదు.';
   if (status === 503) return 'Sarvam సేవ ప్రస్తుతం బిజీగా ఉంది. కొద్దిసేపటి తర్వాత ప్రయత్నించండి.';
   if (status === 504) return intentRequest ? 'ఉద్దేశం గుర్తించే సమయం ముగిసింది. మళ్లీ ప్రయత్నించండి.' : 'ట్రాన్స్‌క్రిప్షన్ సమయం ముగిసింది. చిన్న రికార్డింగ్‌తో మళ్లీ ప్రయత్నించండి.';
+  if (intentRequest && ['intent_empty_content', 'intent_invalid_json', 'intent_response_shape', 'intent_schema_mismatch', 'intent_response_not_json'].includes(body.code ?? '')) return 'AI నుంచి సరైన లావాదేవీ సూచన రాలేదు. ట్రాన్స్‌క్రిప్ట్‌ను తనిఖీ చేసి మళ్లీ ప్రయత్నించండి. ఏ నమోదు కూడా సేవ్ కాలేదు.';
   if (status >= 500) return intentRequest ? 'లావాదేవీ ఉద్దేశం గుర్తించే సేవలో సమస్య వచ్చింది. మళ్లీ ప్రయత్నించండి.' : 'ట్రాన్స్‌క్రిప్షన్ సేవలో సమస్య వచ్చింది. కొద్దిసేపటి తర్వాత ప్రయత్నించండి.';
   return body.message ?? 'ట్రాన్స్‌క్రిప్షన్ అభ్యర్థనను పూర్తి చేయలేకపోయాం.';
 }

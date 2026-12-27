@@ -101,9 +101,21 @@ describe('Sarvam intent extraction', () => {
 
   it('rejects malformed model output and maps timeout/provider errors safely', async () => {
     const malformed: typeof fetch = async () => new Response(JSON.stringify({ choices: [{ message: { content: '{"kind":"sale"}' } }] }), { status: 200 });
-    await expect(createSarvamIntentExtractor('key', malformed)('అమ్మకం')).rejects.toMatchObject({ status: 502, code: 'intent_invalid_response' });
+    await expect(createSarvamIntentExtractor('key', malformed)('అమ్మకం')).rejects.toMatchObject({ status: 502, code: 'intent_schema_mismatch' });
+    const invalidJson: typeof fetch = async () => new Response(JSON.stringify({ choices: [{ message: { content: '{bad json' } }] }), { status: 200 });
+    await expect(createSarvamIntentExtractor('key', invalidJson)('అమ్మకం')).rejects.toMatchObject({ status: 502, code: 'intent_invalid_json' });
     const timedOut: typeof fetch = async () => { throw new DOMException('Timed out', 'TimeoutError'); };
     await expect(createSarvamIntentExtractor('key', timedOut)('అమ్మకం')).rejects.toMatchObject({ status: 504, code: 'intent_timeout' });
+  });
+
+  it('accepts ISO date-only and timezone-offset dates, then normalizes them for the review UI', async () => {
+    const withDate = (occurredAt: string): typeof fetch => async () => new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({ ...intent, occurredAt }) } }],
+    }), { status: 200 });
+    const dateOnly = await createSarvamIntentExtractor('key', withDate('2026-12-28'))('రమేష్ కు 300 రూపాయల సరుకు');
+    const offsetDateTime = await createSarvamIntentExtractor('key', withDate('2026-12-28T18:30:00+05:30'))('రమేష్ కు 300 రూపాయల సరుకు');
+    expect(dateOnly.occurredAt).toBe('2026-12-28T00:00:00.000Z');
+    expect(offsetDateTime.occurredAt).toBe('2026-12-28T13:00:00.000Z');
   });
 });
 

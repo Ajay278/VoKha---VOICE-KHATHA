@@ -77,6 +77,7 @@ This plan is based on the requirements supplied in the task. The repository was 
 - Phase 3A browser suite — not run after this change, per the user request to focus on implementation. The attempted baseline run before edits could not launch any of 13 Playwright tests because the Chromium executable was missing; installing Chromium was declined. New playback, replay, mute, and TTS-failure e2e cases were added but remain unverified.
 - Phase 3A live Sarvam Bulbul request — not run. Automated tests use a mocked provider; no live-provider success is claimed.
 - Phase 3B implementation run — `npm run typecheck` passed; `npm test` passed (34 tests across 6 files); `npm run build` passed for domain, API, and web; `npm audit --json` passed (0 vulnerabilities). Vite emitted the existing two upstream Zod/Rollup annotation warnings.
+- Intent timestamp validation follow-up — `npm run typecheck` passed; `npm test` passed (35 tests across 6 files); `npm run build` passed. The intent adapter now accepts date-only and timezone-offset ISO timestamps and normalizes them to UTC before the browser review step.
 - Phase 3B Playwright tests — new query/read-only coverage is present but not run because Chromium is unavailable and Playwright execution was deferred per user instruction.
 - Phase 3B live Sarvam query classification — not run; provider behavior in automated tests is mocked.
 - Live Sarvam requests — not run as part of automated verification. Provider calls in automated tests are mocked.
