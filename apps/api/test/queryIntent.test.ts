@@ -23,7 +23,7 @@ describe('Sarvam business query classifier', () => {
     expect(calledUrl).toBe(SARVAM_QUERY_CHAT_URL);
     expect(new Headers(calledHeaders).get('api-subscription-key')).toBe('server-only-test-key');
     expect(requestBody.model).toBe('sarvam-105b-conversations');
-    expect(requestBody.response_format).toMatchObject({ type: 'json_schema' });
+    expect(requestBody.response_format).toEqual({ type: 'json_object' });
     expect(JSON.stringify(requestBody)).not.toContain('amountPaise');
     expect(JSON.stringify(requestBody)).not.toContain('partyId');
     expect(result).toEqual(customerQuery);

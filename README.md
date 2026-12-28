@@ -1,70 +1,219 @@
 # VOICE KHATA
 
-Mobile-first Telugu-first local accounting PWA for kirana shops. Voice instructions are transcribed and converted into a proposal, reviewed and edited by the shopkeeper, then saved to IndexedDB only after explicit confirmation.
+**Telugu-first, local-first accounting for kirana and small retail shops.**
 
-Built for the Sarvam AI year-end hackathon.
+[GitHub repository](https://github.com/Ajay278/VoKha---VOICE-KHATHA) · [Production application](https://voice-khata-jade.vercel.app)
 
-## Requirements
+## 1. Project overview
 
-- Node.js 22 or newer
-- npm
-- A Sarvam API key for live transcription, intent extraction, and Telugu speech output (automated tests use mocked provider responses)
+VOICE KHATA is a mobile-first Progressive Web App (PWA) for recording shop accounts and asking questions about the shop's locally stored ledger. Shopkeepers can work with the ledger manually or use Telugu voice to create a transaction proposal for review. The app does not save a voice proposal until the user edits or reviews it and explicitly confirms it.
 
-## Local development
+## 2. Problem statement
 
-1. Copy `apps/api/.env.example` to `apps/api/.env` and set `SARVAM_API_KEY` to a server-side key. Do not put the key in a `VITE_*` variable or commit `.env`.
-2. Start the API in one terminal: `npm run dev:api`.
-3. Start Vite in another terminal: `npm run dev`.
-4. Open the Vite URL, normally `http://localhost:5173/`. Microphone access requires a secure context; localhost is allowed by modern browsers. Grant microphone permission when the browser asks.
+Small shops often track customer credit, supplier dues, receipts, purchases, and expenses in notebooks or spreadsheets. Those records take time to update and are difficult to query quickly, especially for shopkeepers who prefer speaking Telugu to typing.
 
-Vite proxies `/api` calls to the Express server at `http://127.0.0.1:3001`. Manual accounting still uses IndexedDB directly and works without the API, internet, or Sarvam credentials.
+## 3. Solution
 
-## Voice transaction workflow (Phases 2A–2C)
+VOICE KHATA combines a Telugu-first interface and voice-assisted workflows with a local ledger. Sarvam services transcribe and classify voice input on the server. The browser validates the returned proposal and performs accounting calculations and persistence locally through the existing domain and Dexie layers.
 
-- The browser records at most 25 seconds with `MediaRecorder` and prefers WebM/Opus, then MP4, then OGG/Opus when supported.
-- The frontend posts one audio file to `POST /api/voice/transcribe`.
-- Express accepts Sarvam-supported audio MIME types in memory, with a 4 MiB audio-file limit. Audio is not written to disk or IndexedDB. The 25-second recording cap remains; clips exceeding 4 MiB ask the user to record a shorter clip.
-- The backend calls Sarvam Saaras v4 with Telugu (`te-IN`) transcription and returns the transcript.
-- The frontend displays the Telugu transcript. The user can separately request an intent proposal from that transcript.
-- Express calls Sarvam Chat Completions v2 using `sarvam-105b-conversations` and strict JSON-schema output. Zod validates the model response before it reaches the browser.
-- The proposal includes transaction kind, extracted party name, amount in integer paise, note, payment method, date, and clarification status. No local party records or IDs are sent to Sarvam.
-- The frontend matches the proposed customer/supplier name against local IndexedDB parties. Similar or missing matches require a user choice; a party is never created automatically.
-- The shopkeeper can edit type, party, amount, description, payment method, and date. Cancel leaves ledger entries unchanged.
-- Confirm writes one validated Dexie entry. A stable proposal ID is also the entry ID, so retries cannot create a second entry from the same reviewed transcript.
-- After the Dexie write succeeds, the app builds a Telugu confirmation from the saved entry and locally calculated party balance. It requests Bulbul WAV speech through `POST /api/voice/speak`; speech failure never rolls back the saved entry. The user can mute confirmations or replay them. Speech requires internet access.
-- Customer sales/receipts and supplier purchases/payments use the existing balance semantics. Cash sales and expenses are party-independent entries; they do not change customer or supplier balances. Expenses are not treated as sales.
-- Manual accounting remains available offline. Voice transcription, intent extraction, and speech output need internet access.
-- Without `SARVAM_API_KEY`, provider endpoints return safe configuration errors; manual ledger use remains available.
+## 4. Target users
 
-## Vercel deployment preparation
+- Kirana shopkeepers and small retailers who maintain customer or supplier accounts.
+- Telugu-speaking users who prefer to speak or type in Telugu or Telugu-English (Tenglish).
+- Shopkeepers who need routine ledger entry and lookup on a phone, including when internet access is unavailable for manual accounting.
 
-- The repository root is the Vercel project root. `vercel.json` builds the npm workspaces and serves `apps/web/dist`; explicit Node.js functions at `api/health.ts`, `api/voice/transcribe.ts`, `api/voice/intent.ts`, and `api/voice/speak.ts` pass requests to the existing Express app without calling `listen()`.
-- Configure `SARVAM_API_KEY`, `SARVAM_STT_MODEL`, `SARVAM_LLM_MODEL`, `SARVAM_TTS_MODEL`, and `SARVAM_TTS_SPEAKER` in Vercel Project Settings → Environment Variables. TTS defaults are `bulbul:v4-flash` and `kavitha_te_conversation`. Never create a `VITE_*` secret variable.
-- Vercel's default function request body limit is 4.5 MiB including multipart framing. The upload cap is 4 MiB to remain under that limit without depending on a plan-specific beta feature.
-- The service worker bypasses `/api/*`; API responses carry `Cache-Control: no-store`. Static app assets remain cacheable for offline use.
-- Accounting records stay in the user's browser IndexedDB. They do not synchronize to Vercel or across devices. Voice processing requires internet access; manual accounting remains available offline.
-- First deployment and Vercel production verification still require project/account authorization and environment variables in Vercel. Do not put the API key in GitHub or source files.
+## 5. Key features
 
-## Telugu voice confirmations
+- Local customer and supplier records, ledgers, and transaction history.
+- Integer-paise amounts and reversal-based corrections that preserve history.
+- Manual accounting that works offline after the app has loaded and its assets are cached.
+- Microphone recording and Telugu transcription through Sarvam Saaras v4.
+- Sarvam language-model proposals for transactions and business query classification.
+- Editable transaction review with explicit confirmation before a voice-generated ledger write.
+- Local business queries for balances, sales, expenses, payments, debtors, and cash sales.
+- Telugu voice responses through Sarvam Bulbul v4 Flash, with text fallback and mute/replay controls.
 
-- After an explicit voice transaction confirmation is saved, the app requests a Telugu response from the backend and attempts playback. If the browser blocks automatic playback, use **మళ్లీ వినండి**. The text confirmation remains visible if the provider or network is unavailable.
-- Set `SARVAM_TTS_MODEL=bulbul:v4-flash` and `SARVAM_TTS_SPEAKER=kavitha_te_conversation` on the backend. Sarvam lists this as a Telugu Bulbul v4 Flash speaker. `SARVAM_API_KEY` remains server-only. The endpoint accepts 1–2,500 characters, defaults the language to `te-IN`, returns `audio/wav`, and does not cache audio.
-- The mute preference is stored in the browser. Muting skips speech generation and does not affect accounting.
+## 6. Product workflow
 
-## Conversational business queries
+### Voice transaction
 
-- The query workflow has its own microphone/transcription experience and does not enter the transaction review flow. Shopkeepers can also type a question or choose an example.
-- `POST /api/voice/query-intent` asks the Sarvam language model to return only a validated query type, optional party name, and date reference. It receives no customer records, ledger entries, or balances. The supported intents cover customer/supplier balance, daily/date/monthly sales, daily/monthly expenses, last customer payment, top debtors, and daily cash sales.
-- The browser reads parties and entries from Dexie and performs all monetary calculations locally in integer paise. Reversal entries are applied. Query results never create, update, or delete ledger records.
-- Exact unique names can match directly. Similar or ambiguous party matches require an explicit selection; missing parties are reported without creating a record. Telugu names and common Tenglish spellings can be normalized by the classifier when clear, and the app asks for clarification when matching is uncertain.
-- Answers are deterministic Telugu templates based on the local result. Bulbul speech reuses `POST /api/voice/speak`; the app displays the text if speech is muted or unavailable.
+1. The user records a short phrase in the browser.
+2. The browser sends the audio to the Express API, which calls Saaras v4 and returns a transcript.
+3. The user requests intent extraction. The API returns a validated proposal from the Sarvam language model.
+4. The browser matches any proposed party against local Dexie records and presents an editable review.
+5. The user confirms. Only then does the browser write the entry through the existing accounting domain and Dexie repository.
+6. The app builds a Telugu confirmation from the saved local entry and may request Bulbul speech.
 
-## Checks
+### Business query
 
-- `npm test` — domain accounting/query and backend adapter/endpoint tests.
-- `npm run build` — strict TypeScript builds and the Vite production build.
-- `npm run test:e2e` — mobile browser workflows, including local accounting, recording UI, and offline reload checks.
+1. The user types a question or records and transcribes one.
+2. The API asks the Sarvam model for a query classification only.
+3. The browser resolves that classification against its local parties and ledger entries.
+4. The browser displays a deterministic Telugu answer and can request Bulbul speech. Query processing never mutates accounting records.
 
-Install the Playwright Chromium binary once with `npx playwright install chromium` before the first browser test run.
+## 7. Screenshots
 
-Live Sarvam calls require a valid key and are not part of automated tests. Provider behavior is mocked in the automated tests. Browser tests need the Playwright Chromium binary. See `IMPLEMENTATION_CHECKLIST.md` for verified results and remaining limitations.
+No screenshot files are currently committed in this repository. The application screenshots shared during development are not available here as repository assets, so this section does not include invented or placeholder images. Add exported captures under `docs/screenshots/` when they are available.
+
+## 8. Technology stack
+
+| Area | Technology |
+| --- | --- |
+| Web app | React, TypeScript, Vite |
+| PWA | Web app manifest and service worker |
+| Local accounting database | Dexie.js over browser IndexedDB |
+| API | Node.js, Express, TypeScript |
+| Validation | Zod |
+| Speech-to-text | Sarvam Saaras v4 (`saaras:v4`) |
+| Intent extraction and query classification | Sarvam Chat Completions v2, default model `sarvam-105b-conversations` |
+| Telugu speech output | Sarvam Bulbul v4 Flash (`bulbul:v4-flash`) |
+| Tests | Vitest, Supertest, Playwright, React Testing Library |
+| Hosting | Vercel static frontend and serverless Node.js API functions |
+
+## 9. Architecture
+
+```mermaid
+flowchart LR
+  User[Shopkeeper] --> Web[React PWA]
+  Web --> Local[(IndexedDB via Dexie)]
+  Web -->|HTTPS /api requests| Vercel[Vercel serverless API]
+  Vercel --> Express[Express and Zod]
+  Express -->|Audio transcription| Saaras[Sarvam Saaras v4]
+  Express -->|Intent and query classification| LLM[Sarvam language model]
+  Express -->|Telugu speech| Bulbul[Sarvam Bulbul v4 Flash]
+  Web -->|Validated query intent| Domain[Local accounting and query domain]
+  Local --> Domain
+  Domain -->|Explicitly confirmed transaction only| Local
+```
+
+Sarvam receives audio or text required for the requested voice operation. The backend does not send customer records, party IDs, ledger entries, or balances to the model. The browser remains the source of truth for accounting data.
+
+## 10. Sarvam integrations
+
+All provider requests are made by the backend. `SARVAM_API_KEY` must never be included in frontend code or a `VITE_*` variable.
+
+| Capability | Integration | Configuration |
+| --- | --- | --- |
+| Speech-to-text | Saaras v4 transcription (`saaras:v4`, Telugu `te-IN`) | `SARVAM_STT_MODEL` |
+| Transaction intent and business query classification | Sarvam Chat Completions v2 (`sarvam-105b-conversations` by default) | `SARVAM_LLM_MODEL` |
+| Telugu speech output | Bulbul v4 Flash (`bulbul:v4-flash`) and configured Telugu speaker | `SARVAM_TTS_MODEL`, `SARVAM_TTS_SPEAKER` |
+
+Provider responses are validated before use. Automated provider tests use mocks; they do not establish that a live Sarvam request succeeded. See [Known limitations](#19-known-limitations) for current live-test status.
+
+## 11. Local-first and offline architecture
+
+Dexie and IndexedDB in the user's browser are the accounting source of truth. Customer, supplier, and ledger data are not stored in a cloud database, sent to Vercel, or synchronized between devices. Manual accounting can work offline when the PWA and its static assets have already loaded and are cached. Browser storage can be cleared or evicted, so this is not a cloud backup.
+
+Sarvam voice processing requires internet access: audio transcription, model-based intent extraction, business query classification, and Bulbul speech are unavailable offline. A failed provider call does not block manual local accounting. API responses are not cached by the service worker.
+
+## 12. Installation
+
+Requirements: Node.js 22 or newer and npm.
+
+```bash
+git clone https://github.com/Ajay278/VoKha---VOICE-KHATHA.git
+cd VoKha---VOICE-KHATHA
+npm install
+```
+
+## 13. Environment variable setup
+
+Create the backend environment file from the example:
+
+```powershell
+Copy-Item apps/api/.env.example apps/api/.env
+```
+
+Set a valid Sarvam key in `apps/api/.env`:
+
+```dotenv
+PORT=3001
+WEB_ORIGIN=http://localhost:5173
+SARVAM_API_KEY=your_sarvam_api_key
+SARVAM_STT_MODEL=saaras:v4
+SARVAM_LLM_MODEL=sarvam-105b-conversations
+SARVAM_TTS_MODEL=bulbul:v4-flash
+SARVAM_TTS_SPEAKER=kavitha_te_conversation
+```
+
+Keep the real key private and keep `.env` files out of source control. The example key above is a placeholder, not a working credential. The Vercel deployment needs the same provider variables configured in the project's server environment; do not use `VITE_*` names for secrets.
+
+## 14. Local development
+
+Start the API and frontend in separate terminals from the repository root:
+
+```bash
+npm run dev:api
+```
+
+```bash
+npm run dev
+```
+
+Open `http://localhost:5173`. Vite proxies `/api` to the local Express server at `http://127.0.0.1:3001`. Microphone capture requires browser permission; localhost is treated as a secure context by modern browsers. Manual ledger features do not require the API key.
+
+## 15. Testing instructions
+
+```bash
+npm run typecheck
+npm test
+npm run build
+```
+
+Run Playwright browser tests with Chromium installed:
+
+```bash
+npx playwright install chromium
+npm run test:e2e
+```
+
+Automated tests mock Sarvam provider responses. They validate application behavior but do not count as real-provider tests. `npm audit` checks the dependency tree:
+
+```bash
+npm audit
+```
+
+Check [IMPLEMENTATION_CHECKLIST.md](IMPLEMENTATION_CHECKLIST.md) for the most recently recorded results and any unrun checks.
+
+**Verification snapshot (2026-12-28):** TypeScript checks passed, all 35 unit/integration tests passed, the production build passed, and `npm audit` reported 0 vulnerabilities. Playwright's 17 browser cases could not start because its Chromium executable is missing; the requested browser installation was declined. A production smoke check returned Bulbul WAV audio (HTTP 200) and Saaras correctly transcribed a synthetic Telugu phrase (HTTP 200). The currently deployed business-query endpoint returned `query_intent_invalid_json` (HTTP 502). The local classifier now requests JSON mode and passes the automated tests, but this query fix has not been deployed or live-verified. No successful live business-query or deployed local-ledger test is claimed.
+
+## 16. Vercel deployment
+
+The repository is configured for a Vercel project rooted at the repository root. `vercel.json` builds the npm workspaces and publishes `apps/web/dist`; the `api/` functions expose the existing Express handlers as serverless endpoints.
+
+1. Import [the GitHub repository](https://github.com/Ajay278/VoKha---VOICE-KHATHA) into Vercel and keep the project root at the repository root.
+2. Add `SARVAM_API_KEY`, `SARVAM_STT_MODEL`, `SARVAM_LLM_MODEL`, `SARVAM_TTS_MODEL`, and `SARVAM_TTS_SPEAKER` in Vercel Project Settings → Environment Variables for the intended deployment environment.
+3. Deploy through Vercel after reviewing the build and environment configuration. For a CLI deployment, authenticate `vercel` first, then run `npx vercel deploy --prod` from the repository root.
+4. Verify the deployed application and `https://voice-khata-jade.vercel.app/api/health`.
+
+Production application: [https://voice-khata-jade.vercel.app](https://voice-khata-jade.vercel.app).
+
+## 17. Security considerations
+
+- Sarvam credentials stay on the server and are read from environment variables.
+- Transcripts and uploads are validated; audio uploads have a 4 MiB cap and are handled in memory rather than retained as application files.
+- Provider output is validated with Zod before it can become a proposal or query classification.
+- The API does not send local ledger entries, customer IDs, or balances to Sarvam.
+- A voice proposal cannot write a transaction by itself; persistence requires the explicit review-and-confirm flow.
+- Business query resolution runs locally and has no transaction-write path.
+- Browser IndexedDB is local to that browser profile. Users should protect access to their device; this release does not provide server-side account authentication or cloud recovery.
+
+## 18. Demo instructions
+
+Open the [production application](https://voice-khata-jade.vercel.app). Add a test customer or supplier and create a manual ledger entry to explore local accounting. For voice features, grant microphone permission and ensure the deployment has a valid backend `SARVAM_API_KEY` and internet access. Review and confirm any transaction proposal only if you intend it to be saved in that browser's local ledger. Business query answers use records in that same browser; a new browser profile may have an empty ledger.
+
+No demo records are automatically installed or overwritten.
+
+## 19. Known limitations
+
+- Live production tests for Saaras transcription, Sarvam intent/query classification, and Bulbul speech are not represented by mocked automated tests. See the current checklist for exact verification status.
+- Telugu accents, Tenglish, names, amounts, and dates can be transcribed or classified incorrectly. Review every voice transaction proposal before confirming it.
+- Browser storage may be cleared or evicted. There is no cloud backup, cross-device synchronization, account recovery, or supported export/import workflow.
+- There is no native offline speech recognition or offline speech synthesis; all Sarvam voice operations need internet access.
+- The app does not claim GST compliance, tax filing, or regulatory certification.
+- Browser microphone permissions, install prompts, audio formats, and playback behavior vary by device and browser.
+- No authentication or per-user abuse-control layer is currently documented as implemented for the public serverless API; provider-backed endpoints depend on deployment-level protections and Sarvam quotas.
+
+## 20. Future roadmap
+
+Potential follow-up work, subject to separate product decisions and implementation, includes user-controlled encrypted backup and restore, optional synchronization, stronger account and API abuse controls, wider device/browser testing, improved Telugu/Tenglish recognition review, and a dedicated data export workflow. None of these items should be treated as implemented until delivered and verified.
