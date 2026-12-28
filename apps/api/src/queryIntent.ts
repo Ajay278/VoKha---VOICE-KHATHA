@@ -42,7 +42,9 @@ export function createSarvamBusinessQueryClassifier(
             { role: 'user', content: transcript },
           ],
           response_format: { type: 'json_schema', json_schema: { name: 'business_query_intent', strict: true, schema: queryJsonSchema } },
-          max_tokens: 250,
+          // Leave enough room for the constrained JSON response, including when the
+          // model spends tokens reasoning about a Telugu/Tenglish question.
+          max_tokens: 500,
         }),
         signal: AbortSignal.timeout(25_000),
       });
@@ -61,15 +63,16 @@ export function createSarvamBusinessQueryClassifier(
 
     let payload: unknown;
     try { payload = await response.json(); }
-    catch { throw new VoiceApiError(502, 'query_intent_invalid_response', 'The question service returned an invalid response.'); }
+    catch { throw new VoiceApiError(502, 'query_intent_response_not_json', 'The question service returned an invalid response.'); }
     const parsedResponse = providerResponseSchema.safeParse(payload);
-    const content = parsedResponse.success ? parsedResponse.data.choices[0]?.message.content : null;
-    if (!content) throw new VoiceApiError(502, 'query_intent_invalid_response', 'The question service returned an invalid response.');
+    if (!parsedResponse.success) throw new VoiceApiError(502, 'query_intent_response_shape', 'The question service returned an invalid response.');
+    const content = parsedResponse.data.choices[0]?.message.content;
+    if (!content?.trim()) throw new VoiceApiError(502, 'query_intent_empty_content', 'The question service returned no classification.');
     let candidate: unknown;
     try { candidate = JSON.parse(content) as unknown; }
-    catch { throw new VoiceApiError(502, 'query_intent_invalid_response', 'The question service returned an invalid response.'); }
+    catch { throw new VoiceApiError(502, 'query_intent_invalid_json', 'The question service returned an invalid response.'); }
     const parsedIntent = businessQueryIntentSchema.safeParse(candidate);
-    if (!parsedIntent.success) throw new VoiceApiError(502, 'query_intent_invalid_response', 'The question service returned an invalid response.');
+    if (!parsedIntent.success) throw new VoiceApiError(502, 'query_intent_schema_mismatch', 'The question service returned an invalid classification.');
     return parsedIntent.data;
   };
 }

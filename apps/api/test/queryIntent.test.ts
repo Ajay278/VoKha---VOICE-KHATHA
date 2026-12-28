@@ -32,10 +32,13 @@ describe('Sarvam business query classifier', () => {
   it('rejects financial values and malformed model output', async () => {
     const invalidOutput: typeof fetch = async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ ...customerQuery, amountPaise: 250000 }) } }] }), { status: 200 });
     await expect(createSarvamBusinessQueryClassifier('key', invalidOutput)('బాకీ ఎంత?'))
-      .rejects.toMatchObject({ status: 502, code: 'query_intent_invalid_response' });
+      .rejects.toMatchObject({ status: 502, code: 'query_intent_schema_mismatch' });
     const invalidJson: typeof fetch = async () => new Response(JSON.stringify({ choices: [{ message: { content: '{bad' } }] }), { status: 200 });
     await expect(createSarvamBusinessQueryClassifier('key', invalidJson)('నిన్న అమ్మకం ఎంత?'))
-      .rejects.toMatchObject({ status: 502, code: 'query_intent_invalid_response' });
+      .rejects.toMatchObject({ status: 502, code: 'query_intent_invalid_json' });
+    const emptyContent: typeof fetch = async () => new Response(JSON.stringify({ choices: [{ message: { content: null } }] }), { status: 200 });
+    await expect(createSarvamBusinessQueryClassifier('key', emptyContent)('ఈ నెల అమ్మకాలు ఎంత?'))
+      .rejects.toMatchObject({ status: 502, code: 'query_intent_empty_content' });
   });
 
   it('maps credentials, overload and timeout errors safely', async () => {
